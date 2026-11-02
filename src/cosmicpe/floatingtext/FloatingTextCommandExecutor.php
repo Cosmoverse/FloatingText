@@ -21,6 +21,8 @@ use function array_map;
 use function array_pop;
 use function array_shift;
 use function array_slice;
+use function array_splice;
+use function array_values;
 use function assert;
 use function count;
 use function explode;
@@ -242,7 +244,7 @@ final class FloatingTextCommandExecutor implements CommandExecutor{
 				case "set":
 					if(!isset($args[1]) || !isset($args[2]) || !isset($args[3])){
 						throw new CommandException(
-							"Usage: /{$label} {$args[0]} <id> <line_number> <...text>" . TextFormat::EOL .
+							"Usage: /{$label} {$args[0]} <id> <pos=1-n> <...text>" . TextFormat::EOL .
 							TextFormat::GRAY . "Hint: Use " . TextFormat::RED . "/{$label} near" . TextFormat::GRAY . " to list nearby floating texts along with their <id>."
 						);
 					}
@@ -265,6 +267,58 @@ final class FloatingTextCommandExecutor implements CommandExecutor{
 					$sender->sendMessage(TextFormat::GREEN . sprintf("Position: x=%.4f, y=%.4f, z=%.4f, world=%s", $text->x, $text->y, $text->z, $text->world));
 					$sender->sendMessage(TextFormat::GREEN . "Updated line: {$line_number}");
 					$sender->sendMessage(TextFormat::GREEN . "New Text: {$new_text}");
+					return;
+				case "insert":
+					if(!isset($args[1]) || !isset($args[2]) || !isset($args[3])){
+						throw new CommandException(
+							"Usage: /{$label} {$args[0]} <id> <pos=1-n> <...text>" . TextFormat::EOL .
+							TextFormat::GRAY . "Hint: Use " . TextFormat::RED . "/{$label} near" . TextFormat::GRAY . " to list nearby floating texts along with their <id>."
+						);
+					}
+
+					$id = $this->parseFloatingTextId($args[1]);
+					$line_number = $this->parseInt($args[2], "line number");
+					$world = $this->getWorldForTextModification($sender->getWorld());
+					$text = $this->getTextInWorld($world, $id);
+
+					$lines = explode(TextFormat::EOL, $text->line);
+					if($line_number > count($lines)){
+						throw new CommandException("Line #{$line_number} is out of bounds floating text with the ID {$id}!");
+					}
+
+					array_splice($lines, $line_number - 1, 0, [TextFormat::colorize(implode(" ", array_slice($args, 3)))]);
+					$text = new FloatingText($text->world, $text->x, $text->y, $text->z, implode(TextFormat::EOL, $lines));
+					$world->update($id, $text);
+
+					$sender->sendMessage(TextFormat::GREEN . "Updated floating text #{$id}'s line #{$line_number}!");
+					$sender->sendMessage(TextFormat::GREEN . sprintf("Position: x=%.4f, y=%.4f, z=%.4f, world=%s", $text->x, $text->y, $text->z, $text->world));
+					$sender->sendMessage(TextFormat::GREEN . "Updated line: {$line_number}");
+					return;
+				case "unset":
+					if(!isset($args[1]) || !isset($args[2])){
+						throw new CommandException(
+							"Usage: /{$label} {$args[0]} <id> <pos=1-n>" . TextFormat::EOL .
+							TextFormat::GRAY . "Hint: Use " . TextFormat::RED . "/{$label} near" . TextFormat::GRAY . " to list nearby floating texts along with their <id>."
+						);
+					}
+
+					$id = $this->parseFloatingTextId($args[1]);
+					$line_number = $this->parseInt($args[2], "line number");
+					$world = $this->getWorldForTextModification($sender->getWorld());
+					$text = $this->getTextInWorld($world, $id);
+
+					$lines = explode(TextFormat::EOL, $text->line);
+					if($line_number > count($lines)){
+						throw new CommandException("Line #{$line_number} is out of bounds floating text with the ID {$id}!");
+					}
+
+					unset($lines[$line_number - 1]);
+					$text = new FloatingText($text->world, $text->x, $text->y, $text->z, implode(TextFormat::EOL, $lines));
+					$world->update($id, $text);
+
+					$sender->sendMessage(TextFormat::GREEN . "Updated floating text #{$id}'s line #{$line_number}!");
+					$sender->sendMessage(TextFormat::GREEN . sprintf("Position: x=%.4f, y=%.4f, z=%.4f, world=%s", $text->x, $text->y, $text->z, $text->world));
+					$sender->sendMessage(TextFormat::GREEN . "Removed line: {$line_number}");
 					return;
 				case "move":
 					if(!isset($args[1])){
@@ -363,13 +417,15 @@ final class FloatingTextCommandExecutor implements CommandExecutor{
 
 		throw new CommandException(
 			TextFormat::BOLD . TextFormat::BLUE . "Floating Text Command" . TextFormat::RESET . TextFormat::EOL .
-			TextFormat::BLUE . "/{$label} add <...text>" . TextFormat::GRAY . " - Adds a floating text at your location" . TextFormat::EOL .
-			TextFormat::BLUE . "/{$label} prepend <id> <...text>" . TextFormat::GRAY . " - Prepends a line to a floating text" . TextFormat::EOL .
-			TextFormat::BLUE . "/{$label} append <id> <...text>" . TextFormat::GRAY . " - Appends a line to a floating text" . TextFormat::EOL .
-			TextFormat::BLUE . "/{$label} shift <id>" . TextFormat::GRAY . " - Shifts a line off of a floating text" . TextFormat::EOL .
-			TextFormat::BLUE . "/{$label} pop <id>" . TextFormat::GRAY . " - Pops a line off of a floating text" . TextFormat::EOL .
-			TextFormat::BLUE . "/{$label} split <id>" . TextFormat::GRAY . " - Separate a multi-line floating text" . TextFormat::EOL .
-			TextFormat::BLUE . "/{$label} set <id> <...text>" . TextFormat::GRAY . " - Changes an existing line's value on a floating text" . TextFormat::EOL .
+			TextFormat::BLUE . "/{$label} add <...text>" . TextFormat::GRAY . " - Creates a floating text at your location" . TextFormat::EOL .
+			TextFormat::BLUE . "/{$label} prepend <id> <...text>" . TextFormat::GRAY . " - Adds a line at the beginning of a floating text" . TextFormat::EOL .
+			TextFormat::BLUE . "/{$label} append <id> <...text>" . TextFormat::GRAY . " - Adds a line at the end of a floating text" . TextFormat::EOL .
+			TextFormat::BLUE . "/{$label} shift <id>" . TextFormat::GRAY . " - Remove the first line off a floating text" . TextFormat::EOL .
+			TextFormat::BLUE . "/{$label} pop <id>" . TextFormat::GRAY . " - Remove the last line off a floating text" . TextFormat::EOL .
+			TextFormat::BLUE . "/{$label} split <id>" . TextFormat::GRAY . " - Separate a multi-line floating text into multiple single-line floating texts" . TextFormat::EOL .
+			TextFormat::BLUE . "/{$label} set <id> <pos=1-n> <...text>" . TextFormat::GRAY . " - Changes an existing line's value on a floating text" . TextFormat::EOL .
+			TextFormat::BLUE . "/{$label} insert <id> <pos=1-n> <...text>" . TextFormat::GRAY . " - Insert a line at given position, shifting other lines downward" . TextFormat::EOL .
+			TextFormat::BLUE . "/{$label} unset <id> <pos=1-n>" . TextFormat::GRAY . " - Remove a line at given position, shifting other lines upward" . TextFormat::EOL .
 			TextFormat::BLUE . "/{$label} move <id>" . TextFormat::GRAY . " - Moves a floating text to your location" . TextFormat::EOL .
 			TextFormat::BLUE . "/{$label} near" . TextFormat::GRAY . " - Lists all floating texts near your location" . TextFormat::EOL .
 			TextFormat::BLUE . "/{$label} remove <id>" . TextFormat::GRAY . " - Removes a floating text"
